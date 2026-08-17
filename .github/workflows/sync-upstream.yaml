@@ -1,0 +1,70 @@
+name: Sync Upstream & Redeploy
+on:
+  schedule:
+    # Daily 01:30 UTC — before the D1 backup (04:00 UTC) and cleanup cron (03:00 UTC)
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    name: Sync upstream main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Add upstream and fetch
+        run: |
+          git remote add upstream https://github.com/qaz741wsd856/warden-worker.git
+          git fetch upstream main
+          echo "fork HEAD:    $(git rev-parse --short HEAD)"
+          echo "upstream HEAD: $(git rev-parse --short upstream/main)"
+
+      - name: Check if behind upstream
+        id: behind
+        run: |
+          BEHIND=$(git rev-list --count HEAD..upstream/main || true)
+          echo "behind=$BEHIND"
+          echo "behind=$BEHIND" >> "$GITHUB_OUTPUT"
+
+      # Fail-safe: if the merge conflicts (e.g. upstream changed wrangler.toml /
+      # our KV id fix), this step fails and the job stops — no push, no deploy,
+      # worker keeps running the current version. Data (D1) is never touched.
+      - name: Merge upstream/main
+        if: steps.behind.outputs.behind != '0'
+        run: |
+          git merge --no-edit upstream/main
+          echo "✅ Merged upstream/main into fork"
+
+      - name: Push merged main
+        if: steps.behind.outputs.behind != '0'
+        run: git push origin main
+
+      # GITHUB_TOKEN pushes do not create new workflow runs, so dispatch the
+      # Build workflow explicitly to redeploy after the sync.
+      - name: Trigger deploy (Build workflow)
+        if: steps.behind.outputs.behind != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sleep 5
+          curl -sS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/push-cloudflare.yaml/dispatches" \
+            -d '{"ref":"main"}'
+          echo "✅ Dispatched Build workflow for redeploy"
+
+      - name: Already up to date
+        if: steps.behind.outputs.behind == '0'
+        run: echo "✅ Already up to date with upstream/main"
