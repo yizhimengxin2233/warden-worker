@@ -127,7 +127,7 @@ migrations_dir = "migrations"
 # If R2 is not configured, KV will be used for attachments.
 [[kv_namespaces]]
 binding = "ATTACHMENTS_KV"
-namespace_id = "57d7199294af42fe98fba03fec937bc7"
+id = "57d7199294af42fe98fba03fec937bc7"
 
 [env.dev]
 name = "warden-worker-dev"
