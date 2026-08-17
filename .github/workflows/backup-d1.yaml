@@ -405,3 +405,6 @@ jobs:
                   rclone delete "webdav:${WEBDAV_BASE_PATH}/dev/" -v --min-age ${{ env.BACKUP_RETENTION_DAYS }}d
 
                   echo "✅ Cleanup completed"
+
+# Note: enabled for this fork on 2026-08-17
+
